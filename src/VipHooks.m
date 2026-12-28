@@ -44,6 +44,31 @@ static void VipSwizzleInstanceMethod(Class cls, SEL origSel, IMP replacementImp,
     if (tag) [g_installedHooks addObject:@(tag)];
 }
 
+// --- UIFontMetrics nil-font crash guard (prevents NSInvalidArgumentException in UIKit Dynamic Type) ---
+static UIFont *(*orig_scaledFont4)(id self, SEL _cmd, UIFont *font, CGFloat maxPt, id trait) = NULL;
+static UIFont *hook_scaledFont4(id self, SEL _cmd, UIFont *font, CGFloat maxPt, id trait) {
+    UIFont *safeFont = font ?: [UIFont systemFontOfSize:[UIFont systemFontSize]];
+    return orig_scaledFont4 ? orig_scaledFont4(self, _cmd, safeFont, maxPt, trait) : safeFont;
+}
+
+static UIFont *(*orig_scaledFont2)(id self, SEL _cmd, UIFont *font, id trait) = NULL;
+static UIFont *hook_scaledFont2(id self, SEL _cmd, UIFont *font, id trait) {
+    UIFont *safeFont = font ?: [UIFont systemFontOfSize:[UIFont systemFontSize]];
+    return orig_scaledFont2 ? orig_scaledFont2(self, _cmd, safeFont, trait) : safeFont;
+}
+
+static UIFont *(*orig_scaledFontMax)(id self, SEL _cmd, UIFont *font, CGFloat maxPt) = NULL;
+static UIFont *hook_scaledFontMax(id self, SEL _cmd, UIFont *font, CGFloat maxPt) {
+    UIFont *safeFont = font ?: [UIFont systemFontOfSize:[UIFont systemFontSize]];
+    return orig_scaledFontMax ? orig_scaledFontMax(self, _cmd, safeFont, maxPt) : safeFont;
+}
+
+static UIFont *(*orig_scaledFont1)(id self, SEL _cmd, UIFont *font) = NULL;
+static UIFont *hook_scaledFont1(id self, SEL _cmd, UIFont *font) {
+    UIFont *safeFont = font ?: [UIFont systemFontOfSize:[UIFont systemFontSize]];
+    return orig_scaledFont1 ? orig_scaledFont1(self, _cmd, safeFont) : safeFont;
+}
+
 // --- UIScreen.isCaptured ---
 static BOOL (*orig_isCaptured)(id self, SEL _cmd) = NULL;
 static BOOL hook_isCaptured(id self, SEL _cmd) {
@@ -147,7 +172,32 @@ static BOOL hook_beginAssessmentWithConfig(id self, SEL _cmd, id config) {
             [g_installedHooks addObject:@"C:GuidedAccess"];
         }
 
-        // 2. UIScreen.isCaptured spoof
+        // 2. UIFontMetrics nil-font crash guard
+        if (@available(iOS 11.0, *)) {
+            Class fm = [UIFontMetrics class];
+            VipSwizzleInstanceMethod(fm,
+                                     @selector(scaledFontForFont:maximumPointSize:compatibleWithTraitCollection:),
+                                     (IMP)hook_scaledFont4,
+                                     (IMP *)&orig_scaledFont4,
+                                     "UIFontMetrics.4");
+            VipSwizzleInstanceMethod(fm,
+                                     @selector(scaledFontForFont:compatibleWithTraitCollection:),
+                                     (IMP)hook_scaledFont2,
+                                     (IMP *)&orig_scaledFont2,
+                                     "UIFontMetrics.2");
+            VipSwizzleInstanceMethod(fm,
+                                     @selector(scaledFontForFont:maximumPointSize:),
+                                     (IMP)hook_scaledFontMax,
+                                     (IMP *)&orig_scaledFontMax,
+                                     "UIFontMetrics.max");
+            VipSwizzleInstanceMethod(fm,
+                                     @selector(scaledFontForFont:),
+                                     (IMP)hook_scaledFont1,
+                                     (IMP *)&orig_scaledFont1,
+                                     "UIFontMetrics.1");
+        }
+
+        // 3. UIScreen.isCaptured spoof
         if (@available(iOS 11.0, *)) {
             VipSwizzleInstanceMethod([UIScreen class],
                                      @selector(isCaptured),
