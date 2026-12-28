@@ -57,6 +57,19 @@ jobs:
           find "$PWD/Payload" -name "*.framework" -type d -exec codesign --remove-signature {} \; 2>/dev/null || true
           zip -qry "$GITHUB_WORKSPACE/SafeExamBrowser-3.7.2-unsigned.ipa" Payload
 
+          # Also build pre-injected SafeExamBrowser-3.7.2-VIP-unsigned.ipa using insert_dylib
+          git clone --depth 1 https://github.com/tyilo/insert_dylib.git "$GITHUB_WORKSPACE/insert_dylib_src"
+          clang -O2 "$GITHUB_WORKSPACE/insert_dylib_src/insert_dylib/main.c" -o "$GITHUB_WORKSPACE/insert_dylib_bin"
+          DYLIB_PATH=$(find "$GITHUB_WORKSPACE" -name "vip_ios.dylib" | head -n 1)
+          SEB_APP=$(find "$PWD/Payload" -maxdepth 1 -name "*.app" | head -n 1)
+          SEB_BIN="$SEB_APP/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$SEB_APP/Info.plist")"
+          mkdir -p "$SEB_APP/Frameworks"
+          cp "$DYLIB_PATH" "$SEB_APP/Frameworks/vip_ios.dylib"
+          codesign --remove-signature "$SEB_APP/Frameworks/vip_ios.dylib" 2>/dev/null || true
+          codesign --remove-signature "$SEB_BIN" 2>/dev/null || true
+          "$GITHUB_WORKSPACE/insert_dylib_bin" --strip-codesig --all-yes "@executable_path/Frameworks/vip_ios.dylib" "$SEB_BIN" "$SEB_BIN"
+          zip -qry "$GITHUB_WORKSPACE/SafeExamBrowser-3.7.2-VIP-unsigned.ipa" Payload
+
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -65,3 +78,4 @@ jobs:
             **/build/vip_ios.dylib
             **/build/VipIosDemo.ipa
             SafeExamBrowser-3.7.2-unsigned.ipa
+            SafeExamBrowser-3.7.2-VIP-unsigned.ipa

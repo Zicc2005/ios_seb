@@ -8,9 +8,12 @@ static void VipIosEntryPoint(void) {
     @autoreleasepool {
         // Satisfy SEB's startup _mainTLS check (prevents voluntary exit(0) when libSEBSupport is stubbed/re-signed)
         [[NSThread mainThread] threadDictionary][@"_mainTLS"] = @YES;
+        NSLog(@"[VIP_IOS] Constructor loaded on mainThread=%d _mainTLS=%@",
+              [NSThread isMainThread], [[NSThread mainThread] threadDictionary][@"_mainTLS"]);
 
         [VipConfig shared];
         [VipHooks installAll];
+        NSLog(@"[VIP_IOS] Hooks status: %@", [VipHooks statusSummary]);
 
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
                                                           object:nil
