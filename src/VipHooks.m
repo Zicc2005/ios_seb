@@ -7,11 +7,12 @@
 
 static BOOL (*orig_UIAccessibilityIsGuidedAccessEnabled)(void) = NULL;
 static void (*orig_UIAccessibilityRequestGuidedAccessSession)(BOOL enable, void (^completionHandler)(BOOL didSucceed)) = NULL;
+static BOOL g_fakeGuidedAccessActive = NO;
 
 static BOOL hook_UIAccessibilityIsGuidedAccessEnabled(void) {
     VipConfig *cfg = [VipConfig shared];
     if (cfg.hooksEnabled && cfg.bypassGuidedAccess) {
-        return YES;
+        return g_fakeGuidedAccessActive;
     }
     return orig_UIAccessibilityIsGuidedAccessEnabled ? orig_UIAccessibilityIsGuidedAccessEnabled() : NO;
 }
@@ -19,6 +20,7 @@ static BOOL hook_UIAccessibilityIsGuidedAccessEnabled(void) {
 static void hook_UIAccessibilityRequestGuidedAccessSession(BOOL enable, void (^completionHandler)(BOOL didSucceed)) {
     VipConfig *cfg = [VipConfig shared];
     if (cfg.hooksEnabled && cfg.bypassGuidedAccess) {
+        g_fakeGuidedAccessActive = enable;
         if (completionHandler) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 completionHandler(YES);
