@@ -1,4 +1,4 @@
-name: Build vip_ios.dylib and VipIosDemo.ipa
+name: Build vip_ios.dylib, VipIosDemo.ipa, and SEB 3.7.2 IPA
 
 on:
   push:
@@ -9,7 +9,7 @@ jobs:
   build-ios:
     runs-on: macos-15
     steps:
-      - name: Checkout
+      - name: Checkout vip_ios
         uses: actions/checkout@v4
 
       - name: Select Xcode
@@ -25,6 +25,33 @@ jobs:
             echo "Makefile not found" && exit 1
           fi
 
+      - name: Clone SafeExamBrowser 3.7.2 (Official Source)
+        run: |
+          git clone --depth 1 --branch 3.7.2 https://github.com/SafeExamBrowser/seb-mac.git seb-src
+
+      - name: Build SEB-iOS 3.7.2 (.app -> unsigned .ipa)
+        run: |
+          cd seb-src
+          xcodebuild \
+            -workspace SafeExamBrowser.xcworkspace \
+            -scheme SEB-iOS \
+            -configuration Release \
+            -sdk iphoneos \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            CONFIGURATION_BUILD_DIR="$PWD/seb_out" \
+            build
+
+          APP_PATH=$(find "$PWD/seb_out" -maxdepth 2 -name "*.app" | head -n 1)
+          echo "Found app: $APP_PATH"
+          mkdir -p "$PWD/Payload"
+          cp -R "$APP_PATH" "$PWD/Payload/"
+          zip -qry "$GITHUB_WORKSPACE/SafeExamBrowser-3.7.2-unsigned.ipa" Payload
+
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -32,3 +59,4 @@ jobs:
           path: |
             **/build/vip_ios.dylib
             **/build/VipIosDemo.ipa
+            SafeExamBrowser-3.7.2-unsigned.ipa
