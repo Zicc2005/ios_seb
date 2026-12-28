@@ -25,9 +25,12 @@ jobs:
             echo "Makefile not found" && exit 1
           fi
 
-      - name: Clone SafeExamBrowser 3.7.2 (Official Source)
+      - name: Download SafeExamBrowser 3.7.2 (Official Source)
         run: |
-          git clone --depth 1 --branch 3.7.2 https://github.com/SafeExamBrowser/seb-mac.git seb-src
+          rm -rf seb-src seb-3.7.2.tar.gz
+          curl -fSL --retry 3 --retry-delay 3 -o seb-3.7.2.tar.gz https://github.com/SafeExamBrowser/seb-mac/archive/refs/tags/3.7.2.tar.gz
+          mkdir -p seb-src
+          tar -xzf seb-3.7.2.tar.gz -C seb-src --strip-components=1
 
       - name: Build SEB-iOS 3.7.2 (.app -> unsigned .ipa)
         run: |
@@ -58,7 +61,9 @@ jobs:
           zip -qry "$GITHUB_WORKSPACE/SafeExamBrowser-3.7.2-unsigned.ipa" Payload
 
           # Also build pre-injected SafeExamBrowser-3.7.2-VIP-unsigned.ipa using insert_dylib
-          git clone --depth 1 https://github.com/tyilo/insert_dylib.git "$GITHUB_WORKSPACE/insert_dylib_src"
+          curl -fSL --retry 3 -o "$GITHUB_WORKSPACE/insert_dylib.tar.gz" https://github.com/tyilo/insert_dylib/archive/refs/heads/master.tar.gz
+          mkdir -p "$GITHUB_WORKSPACE/insert_dylib_src"
+          tar -xzf "$GITHUB_WORKSPACE/insert_dylib.tar.gz" -C "$GITHUB_WORKSPACE/insert_dylib_src" --strip-components=1
           clang -O2 "$GITHUB_WORKSPACE/insert_dylib_src/insert_dylib/main.c" -o "$GITHUB_WORKSPACE/insert_dylib_bin"
           DYLIB_PATH=$(find "$GITHUB_WORKSPACE" -name "vip_ios.dylib" | head -n 1)
           SEB_APP=$(find "$PWD/Payload" -maxdepth 1 -name "*.app" | head -n 1)
