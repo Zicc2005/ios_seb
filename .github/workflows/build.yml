@@ -53,6 +53,8 @@ jobs:
           echo "Found app: $APP_PATH"
           mkdir -p "$PWD/Payload"
           cp -R "$APP_PATH" "$PWD/Payload/"
+          # Strip nested framework signatures/entitlements to avoid AMFI constraint violations on Sideloadly re-sign
+          find "$PWD/Payload" -name "*.framework" -type d -exec codesign --remove-signature {} \; 2>/dev/null || true
           zip -qry "$GITHUB_WORKSPACE/SafeExamBrowser-3.7.2-unsigned.ipa" Payload
 
       - name: Upload Artifacts

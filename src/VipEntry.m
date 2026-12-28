@@ -6,6 +6,9 @@
 __attribute__((constructor))
 static void VipIosEntryPoint(void) {
     @autoreleasepool {
+        // Satisfy SEB's startup _mainTLS check (prevents voluntary exit(0) when libSEBSupport is stubbed/re-signed)
+        [[NSThread mainThread] threadDictionary][@"_mainTLS"] = @YES;
+
         [VipConfig shared];
         [VipHooks installAll];
 
