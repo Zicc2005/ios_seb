@@ -58,9 +58,8 @@ jobs:
           cp -R "$APP_PATH" "$PWD/Payload/"
           # Strip nested framework signatures/entitlements to avoid AMFI constraint violations on Sideloadly re-sign
           find "$PWD/Payload" -name "*.framework" -type d -exec codesign --remove-signature {} \; 2>/dev/null || true
-          zip -qry "$GITHUB_WORKSPACE/SafeExamBrowser-3.7.2-unsigned.ipa" Payload
 
-          # Also build pre-injected SafeExamBrowser-3.7.2-VIP-unsigned.ipa using insert_dylib
+          # Build single pre-injected SafeExamBrowser-3.7.2-VIP-unsigned.ipa using insert_dylib
           curl -fSL --retry 3 -o "$GITHUB_WORKSPACE/insert_dylib.tar.gz" https://github.com/tyilo/insert_dylib/archive/refs/heads/master.tar.gz
           mkdir -p "$GITHUB_WORKSPACE/insert_dylib_src"
           tar -xzf "$GITHUB_WORKSPACE/insert_dylib.tar.gz" -C "$GITHUB_WORKSPACE/insert_dylib_src" --strip-components=1
@@ -79,8 +78,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: vip-ios-build
-          path: |
-            **/build/vip_ios.dylib
-            **/build/VipIosDemo.ipa
-            SafeExamBrowser-3.7.2-unsigned.ipa
-            SafeExamBrowser-3.7.2-VIP-unsigned.ipa
+          path: SafeExamBrowser-3.7.2-VIP-unsigned.ipa
