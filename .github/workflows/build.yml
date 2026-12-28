@@ -32,6 +32,9 @@ jobs:
       - name: Build SEB-iOS 3.7.2 (.app -> unsigned .ipa)
         run: |
           cd seb-src
+          mkdir -p SEB/Addons
+          echo "void seb_support_stub(void) {}" | xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=13.0 -x c -c - -o /tmp/seb_stub.o
+          ar rcs SEB/Addons/libSEBSupport.a /tmp/seb_stub.o
           xcodebuild \
             -workspace SafeExamBrowser.xcworkspace \
             -scheme SEB-iOS \
