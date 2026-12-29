@@ -50,6 +50,7 @@
 @property (nonatomic, strong) UITextField *cfgProviderField;
 @property (nonatomic, strong) UITextField *cfgApiKeyField;
 @property (nonatomic, strong) UITextField *cfgModelField;
+@property (nonatomic, strong) UITextField *cfgAiBaseUrlField;
 @property (nonatomic, strong) UITextField *cfgBackendField;
 @property (nonatomic, strong) UITextField *cfgRoomField;
 @property (nonatomic, strong) UISwitch *cfgHooksSwitch;
@@ -215,6 +216,7 @@
     tf.leftViewMode = UITextFieldViewModeAlways;
     tf.autocorrectionType = UITextAutocorrectionTypeNo;
     tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    tf.clearButtonMode = UITextFieldViewModeWhileEditing;
     return tf;
 }
 
@@ -305,26 +307,30 @@
     self.cfgModelField.text = cfg.aiModel;
     [v addSubview:self.cfgModelField];
 
-    self.cfgBackendField = [self makeDarkField:CGRectMake(0, 108, w, 30) placeholder:@"Backend URL"];
+    self.cfgAiBaseUrlField = [self makeDarkField:CGRectMake(0, 108, w, 30) placeholder:@"AI Base URL (trong = mac dinh, vd: .../v1)"];
+    self.cfgAiBaseUrlField.text = cfg.aiBaseUrl;
+    [v addSubview:self.cfgAiBaseUrlField];
+
+    self.cfgBackendField = [self makeDarkField:CGRectMake(0, 144, w, 30) placeholder:@"Backend URL"];
     self.cfgBackendField.text = cfg.backendBaseUrl;
     [v addSubview:self.cfgBackendField];
 
-    self.cfgRoomField = [self makeDarkField:CGRectMake(0, 144, w, 30) placeholder:@"Chat Room"];
+    self.cfgRoomField = [self makeDarkField:CGRectMake(0, 180, w, 30) placeholder:@"Chat Room"];
     self.cfgRoomField.text = cfg.chatRoom;
     [v addSubview:self.cfgRoomField];
 
-    UILabel *hkLbl = [[UILabel alloc] initWithFrame:CGRectMake(0, 184, w - 60, 28)];
+    UILabel *hkLbl = [[UILabel alloc] initWithFrame:CGRectMake(0, 218, w - 60, 28)];
     hkLbl.text = @"Bat Bypass Hooks (AAC / Capture / Lock)";
     hkLbl.textColor = [UIColor whiteColor];
     hkLbl.font = [UIFont systemFontOfSize:12];
     [v addSubview:hkLbl];
 
-    UISwitch *sw = [[UISwitch alloc] initWithFrame:CGRectMake(w - 52, 182, 51, 31)];
+    UISwitch *sw = [[UISwitch alloc] initWithFrame:CGRectMake(w - 52, 216, 51, 31)];
     sw.on = cfg.hooksEnabled;
     [v addSubview:sw];
     self.cfgHooksSwitch = sw;
 
-    [v addSubview:[self makeActionBtn:CGRectMake(0, 224, w, 34)
+    [v addSubview:[self makeActionBtn:CGRectMake(0, 254, w, 34)
                                 title:@"Save Config"
                                 color:[UIColor colorWithRed:0.16 green:0.55 blue:0.42 alpha:1.0]
                                action:@selector(onSaveConfig)]];
@@ -534,6 +540,11 @@
     cfg.aiProvider = self.cfgProviderField.text.length > 0 ? self.cfgProviderField.text : @"gemini";
     cfg.aiApiKey = self.cfgApiKeyField.text ?: @"";
     cfg.aiModel = self.cfgModelField.text.length > 0 ? self.cfgModelField.text : @"gemini-2.5-flash";
+    NSString *baseUrl = [self.cfgAiBaseUrlField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
+    while ([baseUrl hasSuffix:@"/"]) {
+        baseUrl = [baseUrl substringToIndex:baseUrl.length - 1];
+    }
+    cfg.aiBaseUrl = baseUrl;
     cfg.backendBaseUrl = self.cfgBackendField.text ?: @"";
     cfg.chatRoom = self.cfgRoomField.text.length > 0 ? self.cfgRoomField.text : @"default";
     cfg.hooksEnabled = self.cfgHooksSwitch.on;
