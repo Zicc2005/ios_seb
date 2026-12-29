@@ -5,6 +5,7 @@
 #import "VipNetwork.h"
 #import <UIKit/UIKit.h>
 #import <AVFoundation/AVFoundation.h>
+#import <MediaPlayer/MediaPlayer.h>
 
 @interface VipPassthroughWindow : UIWindow
 @property (nonatomic, weak) UIView *pillView;
@@ -60,6 +61,8 @@
 @property (nonatomic, assign) BOOL hudHidden;
 @property (nonatomic, assign) NSTimeInterval lastVolumeUpTime;
 @property (nonatomic, assign) float lastObservedVolume;
+@property (nonatomic, strong) MPVolumeView *hiddenVolumeView;
+@property (nonatomic, assign) BOOL ignoringNextVolumeReset;
 @end
 
 @implementation VipOverlay
@@ -368,20 +371,69 @@
     }
 }
 
-- (void)setupVolumeTrigger {
+- (void)activateAudioSessionForVolume {
     AVAudioSession *sess = [AVAudioSession sharedInstance];
-    [sess setActive:YES withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:nil];
+    [sess setCategory:AVAudioSessionCategoryAmbient
+          withOptions:AVAudioSessionCategoryOptionMixWithOthers
+                error:nil];
+    [sess setActive:YES error:nil];
     self.lastObservedVolume = sess.outputVolume;
+}
+
+- (void)clampMaxVolumeIfNeeded {
+    if (self.lastObservedVolume < 0.98f) return;
+    for (UIView *sub in self.hiddenVolumeView.subviews) {
+        if ([sub isKindOfClass:[UISlider class]]) {
+            UISlider *slider = (UISlider *)sub;
+            self.ignoringNextVolumeReset = YES;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [slider setValue:0.90f animated:NO];
+                self.lastObservedVolume = 0.90f;
+            });
+            break;
+        }
+    }
+}
+
+- (void)setupVolumeTrigger {
+    // Hidden MPVolumeView keeps hardware volume routing alive & suppresses system volume HUD
+    if (!self.hiddenVolumeView && self.hudWindow.rootViewController.view) {
+        MPVolumeView *mv = [[MPVolumeView alloc] initWithFrame:CGRectMake(-1000, -1000, 1, 1)];
+        mv.alpha = 0.01f;
+        [self.hudWindow.rootViewController.view addSubview:mv];
+        self.hiddenVolumeView = mv;
+    }
+
+    [self activateAudioSessionForVolume];
     self.lastVolumeUpTime = 0;
 
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(activateAudioSessionForVolume)
+                                                 name:UIApplicationDidBecomeActiveNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(onAudioInterruption:)
+                                                 name:AVAudioSessionInterruptionNotification
+                                               object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(onSystemVolumeChanged:)
                                                  name:@"AVSystemController_SystemVolumeDidChangeNotification"
                                                object:nil];
-    [sess addObserver:self
-           forKeyPath:@"outputVolume"
-              options:NSKeyValueObservingOptionNew | NSKeyValueObservingOptionOld
-              context:NULL];
+    [[AVAudioSession sharedInstance] addObserver:self
+                                      forKeyPath:@"outputVolume"
+                                         options:NSKeyValueObservingOptionNew | NSKeyValueObservingOptionOld
+                                         context:NULL];
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [self clampMaxVolumeIfNeeded];
+    });
+}
+
+- (void)onAudioInterruption:(NSNotification *)note {
+    NSNumber *type = note.userInfo[AVAudioSessionInterruptionTypeKey];
+    if (type && type.unsignedIntegerValue == AVAudioSessionInterruptionTypeEnded) {
+        [self activateAudioSessionForVolume];
+    }
 }
 
 - (void)onSystemVolumeChanged:(NSNotification *)note {
@@ -392,12 +444,17 @@
     NSNumber *volNum = info[@"AVSystemController_AudioVolumeNotificationParameter"];
     if (!volNum) return;
     float newVol = volNum.floatValue;
-    // Volume Up: volume increased, or pressed again while already at max (1.0)
+    if (self.ignoringNextVolumeReset) {
+        self.ignoringNextVolumeReset = NO;
+        self.lastObservedVolume = newVol;
+        return;
+    }
     BOOL isVolumeUp = (newVol > self.lastObservedVolume + 0.001f) || (newVol >= 0.999f && self.lastObservedVolume >= 0.999f);
     self.lastObservedVolume = newVol;
 
     if (isVolumeUp) {
         [self registerVolumeUpPress];
+        [self clampMaxVolumeIfNeeded];
     }
 }
 
@@ -409,8 +466,13 @@
         float newVol = [change[NSKeyValueChangeNewKey] floatValue];
         float oldVol = [change[NSKeyValueChangeOldKey] floatValue];
         self.lastObservedVolume = newVol;
+        if (self.ignoringNextVolumeReset) {
+            self.ignoringNextVolumeReset = NO;
+            return;
+        }
         if (newVol > oldVol + 0.001f) {
             [self registerVolumeUpPress];
+            [self clampMaxVolumeIfNeeded];
         }
         return;
     }
