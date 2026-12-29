@@ -54,7 +54,6 @@
 @property (nonatomic, strong) UITextField *cfgAiBaseUrlField;
 @property (nonatomic, strong) UITextField *cfgBackendField;
 @property (nonatomic, strong) UITextField *cfgRoomField;
-@property (nonatomic, strong) UISwitch *cfgHooksSwitch;
 
 @property (nonatomic, assign) BOOL attached;
 @property (nonatomic, assign) BOOL panelVisible;
@@ -322,18 +321,7 @@
     self.cfgRoomField.text = cfg.chatRoom;
     [v addSubview:self.cfgRoomField];
 
-    UILabel *hkLbl = [[UILabel alloc] initWithFrame:CGRectMake(0, 218, w - 60, 28)];
-    hkLbl.text = @"Bat Bypass Hooks (AAC / Capture / Lock)";
-    hkLbl.textColor = [UIColor whiteColor];
-    hkLbl.font = [UIFont systemFontOfSize:12];
-    [v addSubview:hkLbl];
-
-    UISwitch *sw = [[UISwitch alloc] initWithFrame:CGRectMake(w - 52, 216, 51, 31)];
-    sw.on = cfg.hooksEnabled;
-    [v addSubview:sw];
-    self.cfgHooksSwitch = sw;
-
-    [v addSubview:[self makeActionBtn:CGRectMake(0, 254, w, 34)
+    [v addSubview:[self makeActionBtn:CGRectMake(0, 222, w, 34)
                                 title:@"Save Config"
                                 color:[UIColor colorWithRed:0.16 green:0.55 blue:0.42 alpha:1.0]
                                action:@selector(onSaveConfig)]];
@@ -380,19 +368,24 @@
     self.lastObservedVolume = sess.outputVolume;
 }
 
-- (void)clampMaxVolumeIfNeeded {
-    if (self.lastObservedVolume < 0.98f) return;
+- (void)restoreVolumeToAnchor:(float)targetVol {
+    float safeVol = fminf(fmaxf(targetVol, 0.15f), 0.85f);
     for (UIView *sub in self.hiddenVolumeView.subviews) {
         if ([sub isKindOfClass:[UISlider class]]) {
             UISlider *slider = (UISlider *)sub;
             self.ignoringNextVolumeReset = YES;
             dispatch_async(dispatch_get_main_queue(), ^{
-                [slider setValue:0.90f animated:NO];
-                self.lastObservedVolume = 0.90f;
+                [slider setValue:safeVol animated:NO];
+                self.lastObservedVolume = safeVol;
             });
             break;
         }
     }
+}
+
+- (void)clampMaxVolumeIfNeeded {
+    if (self.lastObservedVolume < 0.98f && self.lastObservedVolume > 0.02f) return;
+    [self restoreVolumeToAnchor:0.50f];
 }
 
 - (void)setupVolumeTrigger {
@@ -449,12 +442,13 @@
         self.lastObservedVolume = newVol;
         return;
     }
-    BOOL isVolumeUp = (newVol > self.lastObservedVolume + 0.001f) || (newVol >= 0.999f && self.lastObservedVolume >= 0.999f);
+    float prevVol = self.lastObservedVolume;
+    BOOL isVolumeUp = (newVol > prevVol + 0.001f) || (newVol >= 0.999f && prevVol >= 0.999f);
     self.lastObservedVolume = newVol;
 
     if (isVolumeUp) {
         [self registerVolumeUpPress];
-        [self clampMaxVolumeIfNeeded];
+        [self restoreVolumeToAnchor:prevVol];
     }
 }
 
@@ -472,7 +466,7 @@
         }
         if (newVol > oldVol + 0.001f) {
             [self registerVolumeUpPress];
-            [self clampMaxVolumeIfNeeded];
+            [self restoreVolumeToAnchor:oldVol];
         }
         return;
     }
@@ -609,7 +603,7 @@
     cfg.aiBaseUrl = baseUrl;
     cfg.backendBaseUrl = self.cfgBackendField.text ?: @"";
     cfg.chatRoom = self.cfgRoomField.text.length > 0 ? self.cfgRoomField.text : @"default";
-    cfg.hooksEnabled = self.cfgHooksSwitch.on;
+    cfg.hooksEnabled = YES;
     [cfg save];
     self.statusLabel.text = @"Da luu vip_config.json!";
 }
