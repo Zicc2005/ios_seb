@@ -170,7 +170,7 @@
     CGFloat h = panel.bounds.size.height;
 
     UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(12, 10, w - 70, 22)];
-    title.text = @"N3ON VIP iOS";
+    title.text = @"ZiccL3u Crack";
     title.textColor = [UIColor colorWithRed:0.35 green:0.88 blue:0.65 alpha:1.0];
     title.font = [UIFont boldSystemFontOfSize:14];
     [panel addSubview:title];
