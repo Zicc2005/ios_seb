@@ -16,7 +16,7 @@ all: dylib ipa
 dylib:
 	mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -dynamiclib -install_name @executable_path/Frameworks/vip_ios.dylib \
-		-framework Foundation -framework UIKit -framework CoreGraphics -framework Security -framework AVFoundation -framework MediaPlayer \
+		-framework Foundation -framework UIKit -framework CoreGraphics -framework Security -framework AVFoundation -framework MediaPlayer -framework Network \
 		$(DYLIB_SRCS) -o $(BUILD_DIR)/vip_ios.dylib
 	codesign --force --sign - $(BUILD_DIR)/vip_ios.dylib || true
 
