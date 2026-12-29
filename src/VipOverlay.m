@@ -4,6 +4,7 @@
 #import "VipCapture.h"
 #import "VipNetwork.h"
 #import <UIKit/UIKit.h>
+#import <AVFoundation/AVFoundation.h>
 
 @interface VipPassthroughWindow : UIWindow
 @property (nonatomic, weak) UIView *pillView;
@@ -55,6 +56,9 @@
 
 @property (nonatomic, assign) BOOL attached;
 @property (nonatomic, assign) BOOL panelVisible;
+@property (nonatomic, assign) BOOL hudHidden;
+@property (nonatomic, assign) NSTimeInterval lastVolumeUpTime;
+@property (nonatomic, assign) float lastObservedVolume;
 @end
 
 @implementation VipOverlay
@@ -102,15 +106,19 @@
     vc.view.backgroundColor = [UIColor clearColor];
     win.rootViewController = vc;
 
-    // Attach 3-finger tap gesture to the app's main window too
+    // Attach 3-finger tap gesture to the app's main window AND hudWindow to toggle full stealth (hide/show VIP pill + panel)
     for (UIWindow *appWin in [UIApplication sharedApplication].windows) {
         if (appWin != win) {
-            UITapGestureRecognizer *tap3 = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(togglePanel)];
+            UITapGestureRecognizer *tap3 = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleStealthMode)];
             tap3.numberOfTouchesRequired = 3;
             tap3.cancelsTouchesInView = NO;
             [appWin addGestureRecognizer:tap3];
         }
     }
+    UITapGestureRecognizer *hudTap3 = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleStealthMode)];
+    hudTap3.numberOfTouchesRequired = 3;
+    hudTap3.cancelsTouchesInView = NO;
+    [win addGestureRecognizer:hudTap3];
 
     // Small draggable floating pill (always accessible, tap to open/hide panel)
     UIButton *pill = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -154,6 +162,7 @@
     self.attached = YES;
 
     [self startChatPolling];
+    [self setupVolumeTrigger];
 }
 
 - (void)buildPanelContents:(UIView *)panel {
@@ -324,7 +333,25 @@
     self.cfgContainer = v;
 }
 
+- (void)toggleStealthMode {
+    self.hudHidden = !self.hudHidden;
+    if (self.hudHidden) {
+        if (self.panelVisible) {
+            self.panelVisible = NO;
+            self.panelView.hidden = YES;
+        }
+        [self.hudWindow endEditing:YES];
+        self.hudWindow.hidden = YES;
+    } else {
+        self.hudWindow.hidden = NO;
+    }
+}
+
 - (void)togglePanel {
+    if (self.hudHidden) {
+        self.hudHidden = NO;
+        self.hudWindow.hidden = NO;
+    }
     self.panelVisible = !self.panelVisible;
     self.panelView.hidden = !self.panelVisible;
     if (self.panelVisible) {
@@ -332,6 +359,95 @@
         [self.hudWindow makeKeyAndVisible];
     } else {
         [self.hudWindow endEditing:YES];
+    }
+}
+
+- (void)setupVolumeTrigger {
+    AVAudioSession *sess = [AVAudioSession sharedInstance];
+    [sess setActive:YES withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:nil];
+    self.lastObservedVolume = sess.outputVolume;
+    self.lastVolumeUpTime = 0;
+
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(onSystemVolumeChanged:)
+                                                 name:@"AVSystemController_SystemVolumeDidChangeNotification"
+                                               object:nil];
+    [sess addObserver:self
+           forKeyPath:@"outputVolume"
+              options:NSKeyValueObservingOptionNew | NSKeyValueObservingOptionOld
+              context:NULL];
+}
+
+- (void)onSystemVolumeChanged:(NSNotification *)note {
+    NSDictionary *info = note.userInfo;
+    NSString *reason = info[@"AVSystemController_AudioVolumeChangeReasonNotificationParameter"];
+    if (reason && ![reason isEqualToString:@"ExplicitVolumeChange"]) return;
+
+    NSNumber *volNum = info[@"AVSystemController_AudioVolumeNotificationParameter"];
+    if (!volNum) return;
+    float newVol = volNum.floatValue;
+    // Volume Up: volume increased, or pressed again while already at max (1.0)
+    BOOL isVolumeUp = (newVol > self.lastObservedVolume + 0.001f) || (newVol >= 0.999f && self.lastObservedVolume >= 0.999f);
+    self.lastObservedVolume = newVol;
+
+    if (isVolumeUp) {
+        [self registerVolumeUpPress];
+    }
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath
+                      ofObject:(id)object
+                        change:(NSDictionary<NSKeyValueChangeKey,id> *)change
+                       context:(void *)context {
+    if ([keyPath isEqualToString:@"outputVolume"]) {
+        float newVol = [change[NSKeyValueChangeNewKey] floatValue];
+        float oldVol = [change[NSKeyValueChangeOldKey] floatValue];
+        self.lastObservedVolume = newVol;
+        if (newVol > oldVol + 0.001f) {
+            [self registerVolumeUpPress];
+        }
+        return;
+    }
+    [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+}
+
+- (void)registerVolumeUpPress {
+    NSTimeInterval now = [NSDate date].timeIntervalSince1970;
+    NSTimeInterval delta = now - self.lastVolumeUpTime;
+    if (delta < 0.08) {
+        return; // debounce duplicate KVO + notification for the same press
+    }
+    if (delta <= 0.85) {
+        self.lastVolumeUpTime = 0; // reset so 3rd press doesn't re-trigger immediately
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self performSilentCaptureAndSend];
+        });
+    } else {
+        self.lastVolumeUpTime = now;
+    }
+}
+
+- (void)performSilentCaptureAndSend {
+    NSData *png = [VipCapture captureWindowPngExcludingView:self.hudWindow];
+    if (!png) return;
+
+    if (@available(iOS 10.0, *)) {
+        UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+        [haptic impactOccurred];
+    }
+
+    VipConfig *cfg = [VipConfig shared];
+    if (cfg.uploadEnabled && cfg.backendBaseUrl.length > 0) {
+        self.aiOutputView.text = [NSString stringWithFormat:@"[2x Vol+] Dang upload PNG (%lu bytes)...", (unsigned long)png.length];
+        [VipNetwork uploadPng:png completion:^(BOOL ok, NSInteger statusCode, NSString *detail) {
+            self.aiOutputView.text = [NSString stringWithFormat:@"[2x Vol+ %@] HTTP %ld - %@", ok ? @"OK" : @"FAIL", (long)statusCode, detail];
+        }];
+    }
+    if (cfg.aiApiKey.length > 0) {
+        NSString *prompt = self.aiPromptField.text ?: @"";
+        [VipNetwork queryAiWithPrompt:prompt pngBytes:png completion:^(BOOL ok, NSString *textOrError) {
+            self.aiOutputView.text = textOrError;
+        }];
     }
 }
 
