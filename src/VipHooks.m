@@ -126,30 +126,31 @@ static BOOL hook_assessmentSessionActive(id self, SEL _cmd) {
 }
 
 // --- AssessmentModeManager hooks (crucial when re-signed via ESign without AAC entitlement) ---
-static BOOL (*orig_beginAssessment)(id self, SEL _cmd) = NULL;
-static BOOL hook_beginAssessment(id self, SEL _cmd) {
+// NOTE: Both methods return id (AEAssessmentSession *), NOT BOOL. Returning BOOL YES (0x1) causes objc_retain(0x1) -> SIGSEGV.
+static id (*orig_beginAssessment)(id self, SEL _cmd) = NULL;
+static id hook_beginAssessment(id self, SEL _cmd) {
     VipConfig *cfg = [VipConfig shared];
     if (cfg.hooksEnabled && cfg.bypassAssessmentLock) {
         SEL didBeginSel = NSSelectorFromString(@"assessmentSessionDidBegin:");
         if ([self respondsToSelector:didBeginSel]) {
             ((void (*)(id, SEL, id))objc_msgSend)(self, didBeginSel, nil);
         }
-        return YES;
+        return nil;
     }
-    return orig_beginAssessment ? orig_beginAssessment(self, _cmd) : NO;
+    return orig_beginAssessment ? orig_beginAssessment(self, _cmd) : nil;
 }
 
-static BOOL (*orig_beginAssessmentWithConfig)(id self, SEL _cmd, id config) = NULL;
-static BOOL hook_beginAssessmentWithConfig(id self, SEL _cmd, id config) {
+static id (*orig_beginAssessmentWithConfig)(id self, SEL _cmd, id config) = NULL;
+static id hook_beginAssessmentWithConfig(id self, SEL _cmd, id config) {
     VipConfig *cfg = [VipConfig shared];
     if (cfg.hooksEnabled && cfg.bypassAssessmentLock) {
         SEL didBeginSel = NSSelectorFromString(@"assessmentSessionDidBegin:");
         if ([self respondsToSelector:didBeginSel]) {
             ((void (*)(id, SEL, id))objc_msgSend)(self, didBeginSel, nil);
         }
-        return YES;
+        return nil;
     }
-    return orig_beginAssessmentWithConfig ? orig_beginAssessmentWithConfig(self, _cmd, config) : NO;
+    return orig_beginAssessmentWithConfig ? orig_beginAssessmentWithConfig(self, _cmd, config) : nil;
 }
 
 @implementation VipHooks
